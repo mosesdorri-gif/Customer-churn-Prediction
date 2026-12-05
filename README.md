@@ -24,6 +24,7 @@ The project compares six tuned classifiers on 80,000 bank customers using leak-f
 - [Approach](#approach)
 - [Results](#results)
 - [Key findings](#key-findings)
+- [Business impact](#business-impact)
 - [Optimization](#optimization)
 - [Interactive app](#interactive-app)
 - [How to run](#how-to-run)
@@ -130,6 +131,39 @@ For comparison, the original notebook reached 0.858 ROC-AUC on a single train/te
 
 **Practical takeaway:** the tuned CatBoost model contacts ~2.2 customers for each real churner (precision 0.45) and finds two out of three churners (recall 0.67). If retention outreach is cheap, lowering the threshold further trades precision for more recall.
 
+## Business impact
+
+Section 14b of the notebook turns the model into decisions a retention team can use.
+
+**1. Who to call: lift and cumulative gains.** Customers are ranked by predicted risk, and the notebook reports the
+share of all churners reached by calling the riskiest 5%, 10%, 20%, 30% and 50%, and the lift over random calling.
+
+**2. What it's worth: cost-benefit.** Every contact costs an offer, and every saved churner keeps their value. With
+editable assumptions (default: customer value 5M VND, offer cost 200k VND, 30% of contacted churners saved), a
+contact pays off when the churn probability is above 200k ÷ (30% × 5M) ≈ **13%**. That is well below the F1-optimal
+thresholds of 26–28%, so when offers are cheap relative to customer value, the bank should contact more customers
+than F1 suggests. The notebook picks the profit-maximising threshold on out-of-fold training predictions, reports
+the test-set profit per 10,000 customers against "contact everyone" and the F1 threshold, and shows how the answer
+changes with the save rate and offer cost.
+
+**3. What to change: churn drivers.** From the tuned logistic regression on the real data (odds ratios, other
+features held fixed):
+
+| Driver | Effect on churn odds | What the bank can do |
+|---|---|---|
+| Priority segment | ≈ 0.24× the average segment; Mass and Emerging ≈ 1.8–2.0× | Target Mass and Emerging; test whether upgrade paths reduce churn |
+| Mobile-only vs offline customers | mobile ≈ 2.5× the odds of offline | Retention offers and service quality in the app matter most |
+| Managers and small business owners | ≈ 0.4–0.5× the average occupation | Low priority for retention spend |
+| Income, balance (+1 SD) | 0.60×, 0.67× | Not actionable; use for targeting and customer value |
+| Tenure (+1 SD ≈ 1.3 years) | 0.76× | New customers are most at risk: first-year onboarding |
+| Number of services (+1 SD ≈ 2) | 0.79× | Cross-sell a second and third product |
+| Active member; transaction this month | 0.79× each | Activation campaigns for dormant accounts |
+| Engagement score (+1 SD ≈ 23 points) | 0.81× | Engagement nudges |
+| `risk_score` (+1 SD) | 1.68×, the strongest driver | Not actionable, and possibly leaked (see Key findings) |
+
+These are associations, not proven causes. The right way to confirm a lever is a retention campaign with a random
+hold-out group that gets no offer.
+
 ## Optimization
 
 The original notebook took almost 9 minutes for four untuned models on one split. Profiling showed the encoding, not the models, was the bottleneck.
@@ -230,12 +264,12 @@ customer-churn-prediction/
 └── README.md
 ```
 
-Main notebook sections: setup → data loading → EDA and univariate tests → feature engineering and leakage check → split and pipelines → model grids → grid search with CV → repeated-CV comparison and corrected t-test → threshold tuning → test-set evaluation, McNemar and bootstrap → AIC/BIC → feature importance → error analysis → computational complexity → timing summary and model exports for the app and the web demo.
+Main notebook sections: setup → data loading → EDA and univariate tests → feature engineering and leakage check → split and pipelines → model grids → grid search with CV → repeated-CV comparison and corrected t-test → threshold tuning → test-set evaluation, McNemar and bootstrap → AIC/BIC → feature importance → error analysis → computational complexity → business impact (lift, cost-benefit, drivers) → timing summary and model exports for the app and the web demo.
 
 ## Next steps
 
 - **Resolve the `risk_score` question** with the data owner, and report results with and without the suspect features.
-- **Cost-based threshold.** Replace max-F1 with a threshold that minimizes expected cost (cost of a retention offer vs. value of a saved customer).
+- **Real campaign economics.** Replace the assumed customer value, offer cost and save rate in section 14b with figures from the bank, and validate the save rate with a hold-out test.
 - **Calibration.** Apply isotonic or Platt calibration to the re-weighted boosters, or keep the well-calibrated models.
 - **Time-based validation.** Train on earlier customers and test on later ones, to check the model holds up over time.
 - **Ensembling.** A simple average of Logistic Regression and CatBoost may add a little, though the tie suggests the ceiling is in the features, not the model.
