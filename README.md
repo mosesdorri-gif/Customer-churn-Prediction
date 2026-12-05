@@ -1,135 +1,193 @@
-
 # Customer Churn Prediction
 
-## Overview
+Predicting which bank customers are about to leave, so a retention team can contact them first.
 
-This project develops a machine learning model to predict whether a customer is likely to churn based on customer demographics, account information, transaction behaviour, and service usage.
+The project compares six tuned classifiers on 80,000 bank customers using leak-free scikit-learn pipelines, stratified cross-validation, hyperparameter search, decision-threshold tuning and statistical tests. A rework of the feature encoding cut the model matrix from about 3,300 columns to about 60 and made the notebook roughly 5× faster, with no loss of accuracy.
 
-The goal is to identify customers at higher risk of leaving so that businesses can better understand churn drivers and prioritize potential retention strategies.
+**Headline result:** all six models reach a test ROC-AUC of 0.848 to 0.855. Tuning the decision threshold raised churner recall from about 31% to about 67% for the best-calibrated models, which matters far more than which model is picked.
 
-## Objectives
+---
 
-- Explore and clean customer data
-- Perform exploratory data analysis (EDA)
-- Engineer features related to customer behaviour and account activity
-- Identify factors associated with customer churn
-- Train and evaluate machine learning classification models
-- Compare model performance using appropriate evaluation metrics
-- Interpret model predictions and identify important churn drivers
+## Contents
+
+- [Dataset](#dataset)
+- [Approach](#approach)
+- [Results](#results)
+- [Key findings](#key-findings)
+- [Optimization](#optimization)
+- [How to run](#how-to-run)
+- [Project structure](#project-structure)
+- [Next steps](#next-steps)
+
+---
 
 ## Dataset
 
-The dataset contains customer-level information including variables related to:
+| | |
+|---|---|
+| Rows | 80,000 customers |
+| Columns | 25 (demographics, balances, income, product holdings, activity dates, engagement, loyalty and risk scores) |
+| Target | `exit` (1 = customer churned) |
+| Churn rate | ~18.5%, so a model that always says "stays" is already ~81.5% accurate |
+| Split | 85% train / 15% test (12,000 rows), stratified on `exit` |
 
-- Customer demographics
-- Account tenure
-- Product usage
-- Purchase behaviour
-- Account balances
-- Credit limits
-- Payment activity
-- Customer status
+The dataset (`bank_churn_dataset.csv`) is not included in this repository. The notebooks read it from Google Drive at `/content/drive/MyDrive/Datasets/bank_churn_dataset.csv`.
 
-The target variable is customer churn, formulated as a binary classification problem.
+## Approach
 
-## Methodology
+**1. Exploratory analysis and univariate tests.** Mann-Whitney U tests and single-feature ROC-AUC for numeric columns, χ² tests and Cramér's V for categorical ones. With 80k rows almost everything is "significant", so effect sizes are what get read.
 
-### 1. Data Preparation
+**2. Feature engineering.** The original notebook one-hot encoded every text column, including dates and full addresses, which produced ~3,300 sparse columns. Instead:
+- dates become `account_age_days`, `days_since_active`, `created_year` and `created_month`
+- the address is reduced to its district
+- skewed money columns are log-transformed, and a `balance_to_income` ratio is added
+- names and other identifiers are dropped
 
-The dataset was inspected for:
+**3. Leak-free pipelines.** All learned preprocessing lives inside a `Pipeline` + `ColumnTransformer`, so each CV fold fits its own scaler and encoder. Logistic regression gets scaled numerics and one-hot categoricals (rare levels grouped). Tree models get raw numerics and ordinal-encoded categoricals. CatBoost encodes categoricals natively.
 
-- Missing values
-- Duplicate observations
-- Inconsistent data
-- Outliers
-- Categorical variables
+**4. Six models, each tuned with stratified CV**, optimizing PR-AUC (better suited than accuracy to an imbalanced target):
 
-Categorical variables were encoded and numerical variables were prepared for modelling.
+| Model | Search |
+|---|---|
+| Logistic Regression | `GridSearchCV` |
+| Decision Tree | `GridSearchCV` |
+| Random Forest | `HalvingGridSearchCV` |
+| HistGradientBoosting | `HalvingGridSearchCV`, early stopping |
+| XGBoost | `HalvingGridSearchCV` |
+| CatBoost | `HalvingGridSearchCV`, early stopping |
 
-### 2. Exploratory Data Analysis
+Class weighting (`class_weight`, `scale_pos_weight`, `auto_class_weights`) is part of each grid, so the search decides whether re-weighting churners helps.
 
-Exploratory analysis was performed to understand:
+**5. Model comparison.** Every tuned model is re-scored on the same repeated stratified folds, and the top model is compared with the others using the Nadeau–Bengio corrected resampled t-test.
 
-- Churn rates
-- Customer behaviour
-- Relationships between variables
-- Differences between churned and retained customers
+**6. Threshold tuning.** The 0.5 cut-off is replaced by the threshold that maximizes F1 on out-of-fold training predictions. The test set is never used to choose it.
 
-Visualizations were created using Matplotlib to identify important patterns in the data.
+**7. Final evaluation on the held-out test set.** ROC-AUC, PR-AUC, F1, precision, recall, accuracy, balanced accuracy, MCC, Brier score and log loss, plus calibration curves, McNemar's test, paired bootstrap confidence intervals, AIC/BIC for logistic regression, permutation importance, error analysis and a time/space complexity section with measured scaling.
 
+## Results
 
+Held-out test set, 12,000 customers. Threshold-independent metrics first:
 
-### 3. Machine Learning
+| Model | ROC-AUC | PR-AUC | Brier ↓ | Log loss ↓ |
+|---|---|---|---|---|
+| Logistic Regression | **0.8545** | **0.5438** | **0.1091** | **0.3358** |
+| XGBoost | 0.8539 | 0.5386 | 0.1657 | 0.4733 |
+| CatBoost ⭐ | 0.8538 | 0.5386 | 0.1094 | 0.3366 |
+| Random Forest | 0.8536 | 0.5343 | 0.1545 | 0.4470 |
+| HistGradientBoosting | 0.8534 | 0.5360 | 0.1661 | 0.4740 |
+| Decision Tree | 0.8484 | 0.5132 | 0.1109 | 0.3417 |
 
-The project treats churn prediction as a binary classification problem.
+⭐ CatBoost was selected as the final model by mean cross-validated PR-AUC, before the test set was used.
 
-Models were trained using `scikit-learn` and evaluated using metrics including:
+**At the default 0.5 threshold:**
 
-- ROC-AUC
-- Precision
-- Recall
-- F1-score
-- Confusion matrix
+| Model | Precision | Recall | F1 | Accuracy | Balanced acc. | MCC |
+|---|---|---|---|---|---|---|
+| Logistic Regression | 0.639 | 0.319 | 0.426 | 0.845 | 0.640 | 0.376 |
+| XGBoost | 0.389 | 0.841 | 0.532 | 0.734 | 0.775 | 0.434 |
+| CatBoost | 0.614 | 0.311 | 0.413 | 0.841 | 0.634 | 0.358 |
+| Random Forest | 0.402 | 0.800 | 0.535 | 0.750 | 0.769 | 0.432 |
+| HistGradientBoosting | 0.388 | 0.840 | 0.531 | 0.733 | 0.775 | 0.433 |
+| Decision Tree | 0.608 | 0.288 | 0.390 | 0.838 | 0.623 | 0.340 |
 
-Model performance was evaluated using cross-validation to obtain a more reliable estimate of generalization performance.
+**At the tuned threshold (max F1 on out-of-fold predictions):**
 
-## Model Performance
+| Model | Precision | Recall | F1 | Accuracy | Balanced acc. | MCC |
+|---|---|---|---|---|---|---|
+| Logistic Regression | 0.443 | 0.697 | 0.542 | 0.788 | 0.752 | 0.431 |
+| XGBoost | 0.434 | 0.728 | **0.544** | 0.780 | **0.760** | **0.435** |
+| CatBoost | 0.452 | 0.671 | 0.540 | 0.794 | 0.746 | 0.427 |
+| Random Forest | 0.434 | 0.718 | 0.541 | 0.781 | 0.756 | 0.431 |
+| HistGradientBoosting | 0.433 | 0.725 | 0.542 | 0.779 | 0.758 | 0.432 |
+| Decision Tree | 0.454 | 0.664 | 0.539 | 0.796 | 0.744 | 0.426 |
 
-The final model achieved a ROC-AUC score of approximately **0.86**, indicating strong ability to distinguish between customers who churn and customers who remain.
+For comparison, the original notebook reached 0.858 ROC-AUC on a single train/test split with no tuning or cross-validation. That number came from one split with no uncertainty estimate, so it isn't directly comparable to the cross-validated, held-out figures above.
 
-> Results may vary depending on the train/test split, preprocessing, and model configuration.
+## Key findings
 
-## Feature Analysis
+**1. The models are effectively tied.** The top five models are within 0.0011 ROC-AUC of each other on 12,000 test rows, well inside sampling noise. Even the single decision tree is only 0.006 behind. The signal in this data is captured equally well by a linear model and by boosted trees, so choosing between them should rest on calibration, simplicity and cost rather than ranking.
 
-Feature importance and statistical analysis were used to investigate which customer characteristics contributed most to the model's predictions.
+**2. The threshold matters more than the model.** At 0.5, the unweighted models (Logistic Regression, CatBoost, Decision Tree) catch only 29–32% of churners. With the tuned threshold they catch 66–70%, F1 rises from ~0.41 to ~0.54 and MCC from ~0.36 to ~0.43. After tuning, all six models land within 0.005 F1 and 0.009 MCC of each other.
 
-This helps move beyond simply predicting churn and provides insight into **why customers may be classified as high-risk**.
-Feature importance was examined to understand which variables contributed most strongly to the model's predictions.
+**3. Calibration differs, and it explains the 0.5-threshold results.** The models whose search chose class re-weighting (XGBoost, HistGradientBoosting, Random Forest) already have ~80–84% recall at 0.5, because re-weighting pushes every probability upward. The cost is calibration: their Brier score is 0.155–0.166 against ~0.109 for the unweighted models. If the scores are used as real probabilities (for expected-loss calculations or ranking budgets), Logistic Regression or CatBoost is the better choice.
 
-The most influential features were:
+**4. Accuracy is misleading here.** Predicting "no churn" for everyone already scores ~81.5%. The 0.5-threshold logistic regression looks best on accuracy (84.5%) while missing two-thirds of churners. The tuned models score lower accuracy (78–80%) and are far more useful. Balanced accuracy, PR-AUC, F1 and MCC are the metrics to read.
 
-| Feature | Importance |
-|---|---:|
-| `risk_score` | 0.755 |
-| `balance` | 0.096 |
-| `monthly_ir` | 0.062 |
-| `tenure_ye` | 0.029 |
-| `customer_segment_Mass` | 0.017 |
+**5. CV selection and test ranking disagree, and that's expected.** CatBoost won on cross-validated PR-AUC, while Logistic Regression scored best on the test set (0.8545 vs 0.8538 ROC-AUC). With differences this small, the ranking can flip on any one sample. The model was chosen on CV and the test set was used once to report results, which is the honest protocol. Given the tie, Logistic Regression is a reasonable production choice: it is as accurate, best calibrated, cheapest and fully interpretable.
 
-The model placed the greatest importance on `risk_score`, which accounted for approximately **75.5% of the model's total feature importance**. `balance`, `monthly_ir`, and `tenure_ye` were the next most influential variables.
+**6. Possible leakage in `risk_score`.** `risk_score` carried about 75% of the gradient-boosting feature importance in the original run. It, `risk_segment` and `cluster_group` look like outputs of another model or segmentation. If they were computed with knowledge of churn, or after the customer left, the scores above are optimistic and the model would underperform on new customers. This is unconfirmed. Set `DROP_SUSPECT_FEATURES = True` to rerun without these columns and measure how much performance depends on them.
 
-These results provide insight into which behavioural and financial variables the model relied on most heavily when making predictions.
+**Practical takeaway:** the tuned CatBoost model contacts ~2.2 customers for each real churner (precision 0.45) and finds two out of three churners (recall 0.67). If retention outreach is cheap, lowering the threshold further trades precision for more recall.
 
-Feature importance is used for **model interpretation rather than causal inference**; a high feature importance indicates that a variable was useful to the model but does not imply that the variable directly causes the predicted outcome.
+## Optimization
 
-### Key Observation
+The original notebook took almost 9 minutes for four untuned models on one split. Profiling showed the encoding, not the models, was the bottleneck.
 
-The strong contribution of `risk_score` suggests that the model's predictions are heavily driven by the underlying behavioural information captured by this variable. Further analysis using SHAP can be used to investigate how individual features influence predictions and whether higher or lower feature values push predictions toward different outcomes.
+| # | Change | Effect |
+|---|---|---|
+| 1 | Engineered date and district features instead of one-hot encoding every date and address | ~3,300 sparse columns → ~60 (28 raw features). Removed a ~2 GB dense matrix. Better generalization, since a model can't learn from "21/09/2024" as a category |
+| 2 | `HistGradientBoostingClassifier` instead of `GradientBoostingClassifier` | ~65× faster per fit, same algorithm family |
+| 3 | Preprocessing inside pipelines | Fixes scaler leakage across CV folds. Trees no longer get scaled |
+| 4 | `n_jobs=-1` on searches and CV, models single-threaded | Uses every core without oversubscription |
+| 5 | Successive-halving search for the expensive models | ~87% fewer full-data fits |
+| 6 | `FAST_MODE` (randomized candidates, 3-fold CV) | Test ROC-AUC within 0.001 of full mode for every model |
+| 7 | Early stopping for CatBoost and HistGradientBoosting | ~2.4× faster CatBoost search, same accuracy |
+| 8 | One CV pass reused for per-fold scores and threshold tuning | Each model cross-validated once instead of twice |
+| 9 | Vectorized bootstrap | ~12× faster confidence intervals |
 
+**Runtime** (measured on a 4-core machine using a synthetic dataset with the same schema and size; free Colab has 2 cores, so expect roughly double):
 
+| Version | Runtime |
+|---|---|
+| Original: 4 untuned models, one split | 8.7 min |
+| Improved, full mode: 6 models, full grid search, 5×2 repeated CV, all studies | 10.7 min |
+| Improved, `FAST_MODE` (default): 6 tuned models, 3-fold CV, all stats | **3.5 min** (~7 min on free Colab) |
 
-## Technologies Used
+So the notebook now does far more (tuning and CV for six models plus statistical tests) in less than half the original time.
 
-- Python
-- Pandas
-- NumPy
-- Matplotlib
-- scikit-learn
-- Jupyter Notebook
+## How to run
 
-## Project Structure
+**Google Colab (recommended)**
 
-```text
+1. Upload `bank_churn_dataset.csv` to Google Drive at `MyDrive/Datasets/bank_churn_dataset.csv`.
+2. Open `ML_P_1_improved.ipynb` in Colab.
+3. Run all cells. The notebook mounts Drive and installs CatBoost automatically (Colab ships XGBoost already).
+
+**Configuration** (first code cell):
+
+| Flag | Default | Effect |
+|---|---|---|
+| `FAST_MODE` | `True` | Randomized search over the same grids, 3-fold CV, skips timing studies. Set `False` for full grids and 5×2 repeated CV for final numbers |
+| `QUICK` | `False` | Tiny grids, for editing and debugging only |
+| `DROP_SUSPECT_FEATURES` | `False` | Drops `risk_score`, `risk_segment` and `cluster_group` to test the leakage concern |
+| `SEARCH_METRIC` | `"average_precision"` | Metric optimized by every search (PR-AUC) |
+
+**Locally**
+
+```bash
+pip install numpy pandas scikit-learn xgboost catboost statsmodels scipy matplotlib seaborn joblib
+export CHURN_DATA=/path/to/bank_churn_dataset.csv
+jupyter notebook ML_P_1_improved.ipynb
+```
+
+## Project structure
+
+```
 customer-churn-prediction/
-│
-├── data/
-│   └── dataset.csv
-│
-├── notebooks/
-│   └── churn_analysis.ipynb
-│
-├── src/
-│   └── model.py
-│
-├── README.md
-└── requirements.txt
+├── ML_P_1.ipynb                 # original notebook: 4 untuned models, single split
+├── ML_P_1_improved.ipynb        # tuned, cross-validated, optimized version (main notebook)
+├── optimization_notes.md        # how the speed-up was achieved, with measurements
+└── README.md
+```
+
+Main notebook sections: setup → data loading → EDA and univariate tests → feature engineering and leakage check → split and pipelines → model grids → grid search with CV → repeated-CV comparison and corrected t-test → threshold tuning → test-set evaluation, McNemar and bootstrap → AIC/BIC → feature importance → error analysis → computational complexity → timing summary and model export.
+
+## Next steps
+
+- **Resolve the `risk_score` question** with the data owner, and report results with and without the suspect features.
+- **Cost-based threshold.** Replace max-F1 with a threshold that minimizes expected cost (cost of a retention offer vs. value of a saved customer).
+- **Calibration.** Apply isotonic or Platt calibration to the re-weighted boosters, or keep the well-calibrated models.
+- **Explainability.** SHAP values for per-customer reasons a retention agent can act on.
+- **Time-based validation.** Train on earlier customers and test on later ones, to check the model holds up over time.
+- **Ensembling.** A simple average of Logistic Regression and CatBoost may add a little, though the tie suggests the ceiling is in the features, not the model.
+- **Deployment.** Wrap the saved pipeline in a small API or batch-scoring job.
