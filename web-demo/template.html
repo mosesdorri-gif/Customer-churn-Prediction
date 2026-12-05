@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Churn risk explorer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a bank analyst's risk tool, exact and calm
+   IDEA an engineering datasheet for one customer: inputs on the left, the measured result on the right
+   PICTURE the live churn gauge with threshold tick, plus the drivers bar chart and a what-if curve
+   COLOUR white, cobalt #1240e0 title strip, orange = raises risk, blue = lowers, red/green verdict
+   TYPE Space Grotesk display + Inter text
+   LAYOUT laptop: controls column 360px | result, drivers, what-if. Phone: title, result (sticky bar), controls */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#121418,#e9ecf5);--ink2:light-dark(#5b6170,#9aa1b4);--zone:light-dark(#eef2ff,#131a30);--line:light-dark(#dde2ee,#262e48);--cobalt:#1240e0;--up:#e8641c;--down:#2a73d9;--bad:#d4372f;--good:#13914a;--track:light-dark(#e9ecf3,#20283f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em}
+.strip{background:var(--cobalt);color:#fff;padding:18px max(4vw,16px)}
+.strip .in{max-width:1240px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;justify-content:space-between}
+.strip h1{margin:0;font-size:clamp(28px,4vw,40px);line-height:1.05}
+.strip p{margin:0;opacity:.9;font-size:15px;max-width:60ch}
+.demo{background:light-dark(#fff4e5,#2b1f0c);color:light-dark(#7a3d00,#ffc98a);border-bottom:1px solid light-dark(#f3d3a8,#4a3412);padding:10px max(4vw,16px);font-size:15px}
+.demo .in{max-width:1240px;margin:0 auto}
+main{max-width:1240px;margin:0 auto;padding:24px max(4vw,16px) 48px;display:grid;grid-template-columns:360px minmax(0,1fr);gap:28px;align-items:start}
+.ctl{display:grid;gap:14px}
+.presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+button{font:600 15px Inter,sans-serif;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--cobalt)}
+button.on{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid color-mix(in srgb,var(--cobalt) 55%,transparent);outline-offset:2px}
+.note{color:var(--ink2);font-size:13px;margin:0}
+fieldset{border:1px solid var(--line);border-radius:10px;padding:10px 14px 14px;margin:0;background:var(--zone)}
+legend{font:600 15px "Space Grotesk",sans-serif;padding:0 6px}
+.f{display:grid;gap:2px;margin-top:10px}
+.f label{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.f label b{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:28px;accent-color:var(--cobalt);margin:0}
+select{font:16px Inter,sans-serif;width:100%;min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 8px}
+.tog{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14px}
+.tog input{width:20px;height:20px;accent-color:var(--cobalt)}
+.res{display:grid;gap:20px;position:sticky;top:12px}
+.panel{border:1px solid var(--line);border-radius:12px;padding:20px 22px;background:var(--bg)}
+.hero{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px}
+.lab{color:var(--ink2);font-size:14px}
+.big{font-size:clamp(64px,9vw,104px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.meter{position:relative;height:14px;border-radius:7px;background:var(--track);margin:18px 0 34px}
+.fill{position:absolute;inset:0 auto 0 0;border-radius:7px;transition:width .25s ease,background .25s}
+.tick{position:absolute;top:-6px;width:2px;height:26px;background:var(--ink)}
+.tl{position:absolute;top:22px;transform:translateX(-50%);font-size:13px;color:var(--ink2);white-space:nowrap}
+.verdict{display:inline-block;padding:6px 14px;border-radius:999px;color:#fff;font-weight:600}
+.how p{margin:0 0 10px;font-size:15px;color:var(--ink2)}
+.how b{color:var(--ink);font-size:17px}
+h2{font-size:22px;margin:0 0 4px;line-height:1.15}
+.rows{display:grid;gap:6px;margin-top:12px}
+.row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) minmax(0,1fr) 4.2em;align-items:center;gap:8px;font-size:14px}
+.row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .nm.sus{color:var(--up)}
+.half{height:16px;position:relative}
+.half.l{border-right:1px solid var(--ink2)}
+.bar{position:absolute;top:2px;bottom:2px;border-radius:3px}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink2)}
+.wf{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.wf select{width:auto;min-width:14em}
+.fig{position:relative;height:260px;margin-top:10px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Inter,sans-serif;fill:var(--ink2);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+details{font-size:15px;color:var(--ink2)}
+details summary{cursor:pointer;color:var(--ink);font-weight:600}
+.mini{display:none}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}.res{position:static;order:-1}.hero{grid-template-columns:minmax(0,1fr)}
+.mini{display:flex;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 16px;gap:12px;align-items:center;justify-content:space-between;font-weight:600}}
+@media(max-width:520px){.row{grid-template-columns:minmax(0,8em) minmax(0,1fr) minmax(0,1fr) 3.6em}.big{font-size:72px}}
+@media(prefers-reduced-motion:reduce){.fill{transition:none}}
+</style>
+</head>
+<body>
+<div class="strip"><div class="in"><h1>Churn risk explorer</h1><p>Move the sliders to describe a bank customer. The model estimates how likely they are to leave.</p></div></div>
+<div class="demo" id="banner"><div class="in"><b>Demo model.</b> This is a logistic regression trained on synthetic data with the same columns as the real dataset, so the numbers illustrate the app, not real customers.</div></div>
+<div class="mini" id="mini"><span id="miniP">–</span><span id="miniV">–</span></div>
+<main>
+<section class="ctl" aria-label="Customer inputs">
+  <div class="presets"><button id="p-typical" data-p="typical">Typical</button><button id="p-loyal" data-p="loyal">Loyal</button><button id="p-drifting" data-p="drifting">Drifting</button></div>
+  <p class="note">Presets are built from percentiles of the training data, not real customers.</p>
+  <div id="groups"></div>
+</section>
+<section class="res">
+  <div class="panel hero">
+    <div>
+      <div class="lab">Churn probability</div>
+      <div class="big" id="prob">–</div>
+      <div class="meter"><div class="fill" id="fill"></div><div class="tick" id="tick"></div><div class="tl" id="tl"></div></div>
+      <span class="verdict" id="verdict">–</span>
+      <p class="note" style="margin-top:10px" id="rel"></p>
+    </div>
+    <div class="how" id="how"></div>
+  </div>
+  <div class="panel">
+    <h2>Why this prediction</h2>
+    <p class="note">Each input's push on the log-odds, compared with an average customer (coefficient × difference from average). Orange raises churn risk, blue lowers it.</p>
+    <div class="rows" id="why"></div>
+  </div>
+  <div class="panel">
+    <div class="wf"><h2>What if…</h2><select id="wsel" aria-label="Input to sweep"></select></div>
+    <p class="note" id="wnote"></p>
+    <div class="fig"><svg id="wsvg" role="img" aria-label="Churn probability as one input changes"></svg></div>
+  </div>
+  <details class="panel"><summary>About this demo</summary>
+    <p>Same feature engineering as the notebook: dates become account age and days since last active (counted to the data's snapshot date <span id="snap"></span>), the address becomes a district, and money columns are log-transformed. The verdict uses the threshold tuned for best F1 on cross-validated training predictions.</p>
+    <p><b>risk_score</b>, risk segment and cluster group (in orange above) look like outputs of another model and may leak churn information, so treat their effect with care.</p>
+    <p id="aboutModel">On the real data, the notebook's models reach ROC-AUC of about 0.85. To use the real model here, run the notebook's export cell.</p>
+  </details>
+</section>
+</main>
+<script>
+{
+const M = __MODEL__;
+const S = M.schema, NUM = S.numeric, CAT = S.categorical, D = S.dates, THR = M.threshold, BASE = S.churn_rate;
+const day = s => { const [y,m,d] = s.split("-").map(Number); return Date.UTC(y,m-1,d) / 864e5; };
+const SNAP = day(D.snapshot);
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const fmtDay = (n, withDay) => { const t = new Date(n*864e5); return (withDay ? t.getUTCDate()+" " : "") + MON[t.getUTCMonth()] + " " + t.getUTCFullYear(); };
+const money = v => { for (const [d,s] of [[1e9,"B"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(v) >= d) return (v/d).toFixed(1).replace(/\.0$/,"") + s; return String(Math.round(v)); };
+const pct = p => Math.round(p*100) + "%";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function moneySteps(lo, hi, zero) {
+  lo = Math.max(lo, 1); hi = Math.max(hi, lo*10); const v = new Set();
+  for (let k = Math.floor(Math.log10(lo)); k <= Math.ceil(Math.log10(hi)); k++) for (const m of [1,1.5,2,3,5,7]) { const x = Math.round(m*10**k); if (x >= lo*.999 && x <= hi*1.001) v.add(x); }
+  return (zero ? [0] : []).concat([...v].sort((a,b) => a-b));
+}
+const T = NUM.last_transaction_month;
+const OPTS = {
+  balance: moneySteps(NUM.balance.q01, NUM.balance.q99),
+  monthly_ir: moneySteps(NUM.monthly_ir.q01, NUM.monthly_ir.q99),
+  last_transaction_month: moneySteps(T.share_zero < 1 ? Math.max(T.q01, 1e5) : 1e5, T.max, true),
+};
+const snapTo = (o, v) => o.reduce((b,x) => Math.abs(Math.log1p(x)-Math.log1p(v)) < Math.abs(Math.log1p(b)-Math.log1p(v)) ? x : b, o[0]);
+const LABELS = {credit_sco:"Credit score",gender:"Gender",age:"Age",occupation:"Occupation",origin_province:"Home province",tenure_ye:"Tenure (years)",married:"Marital status code",nums_card:"Number of cards",nums_service:"Number of services",active_member:"Active member",customer_segment:"Customer segment",engagement_score:"Engagement score",loyalty_level:"Loyalty level",digital_behavior:"Digital behaviour",risk_score:"Risk score",risk_segment:"Risk segment",cluster_group:"Cluster group",account_age_days:"Account age",days_since_active:"Days since last active",created_year:"Year account opened",created_month:"Month account opened",district:"District",log_balance:"Balance",log_income:"Monthly income",log_last_txn:"Last transaction amount",has_recent_txn:"Had a transaction this month",balance_to_income:"Balance ÷ income"};
+const SUSPECT = ["risk_score","risk_segment","cluster_group"];
+
+// ---- inputs: kind num (int/float slider), money (step list), date, cat (select), bool
+const F = [
+  ["Activity", [["created","Account opened","date",[day(D.created_min), SNAP], false],["last_active","Last active","date",[day(D.last_active_min), SNAP], true],
+    ["engagement_score","Engagement score","num"],["last_transaction_month","Last transaction this month (VND)","money"],["active_member","Active member","bool"]]],
+  ["Money", [["balance","Balance (VND)","money"],["monthly_ir","Monthly income (VND)","money"],["credit_sco","Credit score","num"]]],
+  ["Relationship with the bank", [["tenure_ye","Tenure (years)","num"],["nums_card","Number of cards","num"],["nums_service","Number of services","num"],
+    ["customer_segment","Customer segment","cat"],["loyalty_level","Loyalty level","cat"],["digital_behavior","Digital behaviour","cat"]]],
+  ["Profile", [["age","Age","num"],["gender","Gender","cat"],["married","Marital status (code)","num"],["occupation","Occupation","cat"],["origin_province","Home province","cat"],["district","District","cat"]]],
+  ["Bank risk scores (possible leakage)", [["risk_score","Risk score","num"],["cluster_group","Cluster group","num"]]],
+];
+const spec = {}; F.forEach(([,fs]) => fs.forEach(f => spec[f[0]] = f));
+const st = {};
+function range(k) { const n = NUM[k]; return n.is_int ? [n.min, n.max, 1] : [+n.q01.toFixed(3), +n.q99.toFixed(3), 0.005]; }
+function showVal(k) {
+  const [, , kind, r, wd] = spec[k], v = st[k];
+  if (kind === "money") return k === "last_transaction_month" && v === 0 ? "none" : money(v);
+  if (kind === "date") return fmtDay(v, wd);
+  if (kind === "num") return NUM[k].is_int ? String(v) : v.toFixed(3);
+  return v;
+}
+document.getElementById("groups").innerHTML = F.map(([g, fs]) => `<fieldset><legend>${esc(g)}</legend>` + fs.map(([k, lab, kind, r]) => {
+  if (kind === "bool") return `<label class="tog"><input type="checkbox" id="in-${k}"> ${esc(lab)}</label>`;
+  if (kind === "cat") return `<div class="f"><label for="in-${k}">${esc(lab)}</label><select id="in-${k}">${CAT[k].map(c => `<option>${esc(c)}</option>`).join("")}</select></div>`;
+  let mn, mx, sp;
+  if (kind === "money") [mn, mx, sp] = [0, OPTS[k].length-1, 1]; else if (kind === "date") [mn, mx, sp] = [r[0], r[1], 1]; else [mn, mx, sp] = range(k);
+  return `<div class="f"><label for="in-${k}">${esc(lab)} <b id="v-${k}"></b></label><input type="range" id="in-${k}" min="${mn}" max="${mx}" step="${sp}"></div>`;
+}).join("") + (g.startsWith("Activity") ? `<p class="note" id="ages" style="margin-top:8px"></p>` : "") + `</fieldset>`).join("");
+// risk_segment is derived from risk_score when the bins don't overlap
+const RSR = S.risk_segment_ranges;
+function riskSeg(s) { if (!RSR) return CAT.risk_segment[0]; for (const [g,[lo,hi]] of Object.entries(RSR)) if (s >= lo && s <= hi) return g;
+  return Object.keys(RSR).reduce((b,g) => Math.min(Math.abs(s-RSR[g][0]),Math.abs(s-RSR[g][1])) < Math.min(Math.abs(s-RSR[b][0]),Math.abs(s-RSR[b][1])) ? g : b); }
+document.getElementById("in-risk_score").closest(".f").insertAdjacentHTML("afterend", `<p class="note" id="rseg" style="margin-top:6px"></p>`);
+
+function syncWidgets() {
+  for (const k in spec) { const el = document.getElementById("in-"+k), kind = spec[k][2];
+    if (kind === "bool") el.checked = st[k]; else if (kind === "money") el.value = OPTS[k].indexOf(st[k]); else el.value = st[k];
+    const ve = document.getElementById("v-"+k); if (ve) ve.textContent = showVal(k); }
+}
+for (const k in spec) document.getElementById("in-"+k).addEventListener("input", e => {
+  const kind = spec[k][2], t = e.target;
+  st[k] = kind === "bool" ? t.checked : kind === "money" ? OPTS[k][+t.value] : kind === "cat" ? t.value : +t.value;
+  document.querySelectorAll(".presets button").forEach(b => b.classList.remove("on"));
+  const ve = document.getElementById("v-"+k); if (ve) ve.textContent = showVal(k);
+  render();
+});
+
+function preset(kind) {
+  const q = c => NUM[c]["q" + {typical:"50",loyal:"90",drifting:"10"}[kind]], good = kind === "loyal";
+  const ir = (c, v) => NUM[c].is_int ? Math.round(v) : v;
+  const v = {credit_sco: ir("credit_sco", q("credit_sco")), age: ir("age", NUM.age.q50), tenure_ye: ir("tenure_ye", q("tenure_ye")), married: ir("married", NUM.married.q50),
+    nums_card: ir("nums_card", q("nums_card")), nums_service: ir("nums_service", q("nums_service")), engagement_score: ir("engagement_score", q("engagement_score")),
+    risk_score: +NUM.risk_score[good ? "q10" : kind === "drifting" ? "q90" : "q50"].toFixed(3), cluster_group: ir("cluster_group", NUM.cluster_group.q50),
+    balance: snapTo(OPTS.balance, q("balance")), monthly_ir: snapTo(OPTS.monthly_ir, q("monthly_ir")),
+    last_transaction_month: good ? snapTo(OPTS.last_transaction_month, T.positive_q50) : 0,
+    active_member: good || (kind === "typical" && S.active_member_share >= .5),
+    created: day(D[kind === "typical" ? "created_q50" : "created_q10"]),
+    last_active: good ? SNAP : day(D[kind === "drifting" ? "last_active_q10" : "last_active_q50"])};
+  for (const c of ["gender","occupation","origin_province","district","customer_segment","loyalty_level","digital_behavior"]) v[c] = CAT[c][0];
+  if (good) v.loyalty_level = CAT.loyalty_level.find(x => ["platinum","gold"].includes(x.toLowerCase())) || v.loyalty_level;
+  v.last_active = Math.max(v.last_active, v.created);
+  Object.assign(st, v); syncWidgets();
+  document.querySelectorAll(".presets button").forEach(b => b.classList.toggle("on", b.dataset.p === kind));
+  render();
+}
+document.querySelectorAll(".presets button").forEach(b => b.addEventListener("click", () => preset(b.dataset.p)));
+
+// ---- model: feature engineering (same as churn_features.engineer) + logistic regression
+function features(s) {
+  const la = Math.max(s.last_active, s.created), t = new Date(s.created*864e5);
+  return {credit_sco: s.credit_sco, gender: s.gender, age: s.age, occupation: s.occupation, origin_province: s.origin_province, tenure_ye: s.tenure_ye,
+    married: s.married, nums_card: s.nums_card, nums_service: s.nums_service, active_member: s.active_member ? 1 : 0, customer_segment: s.customer_segment,
+    engagement_score: s.engagement_score, loyalty_level: s.loyalty_level, digital_behavior: s.digital_behavior, risk_score: s.risk_score,
+    risk_segment: riskSeg(s.risk_score), cluster_group: s.cluster_group, account_age_days: SNAP - s.created, days_since_active: SNAP - la,
+    created_year: t.getUTCFullYear(), created_month: t.getUTCMonth()+1, district: s.district, log_balance: Math.log1p(s.balance),
+    log_income: Math.log1p(s.monthly_ir), log_last_txn: Math.log1p(s.last_transaction_month), has_recent_txn: s.last_transaction_month > 0 ? 1 : 0,
+    balance_to_income: s.balance / Math.max(s.monthly_ir, 1)};
+}
+// the encoder groups rare categories (and unseen ones) into one "infrequent_sklearn" column
+function catKey(col, v) { v = String(v); const inf = (M.infrequent || {})[col] || [], kn = (M.known || {})[col];
+  return inf.includes(v) || (kn && !kn.includes(v)) ? "infrequent_sklearn" : v; }
+function score(s, withParts) {
+  const x = features(s); let z = M.intercept; const parts = {};
+  for (const [own, kind, key, coef, bg, mu, sc] of M.design) {
+    const v = kind === "num" ? (x[own] - mu) / sc : (catKey(own, x[own]) === key ? 1 : 0);
+    z += coef * v; if (withParts) parts[own] = (parts[own] || 0) + coef * (v - bg);
+  }
+  return {p: 1 / (1 + Math.exp(-z)), parts, x};
+}
+window.__score = score;
+
+// ---- what-if sweep
+const SWEEP = {last_active:"Last active date", risk_score:"Risk score", engagement_score:"Engagement score", balance:"Balance", monthly_ir:"Monthly income",
+  tenure_ye:"Tenure (years)", created:"Account opened", last_transaction_month:"Last transaction this month", credit_sco:"Credit score", age:"Age"};
+const wsel = document.getElementById("wsel");
+wsel.innerHTML = Object.entries(SWEEP).map(([k,l]) => `<option value="${k}">${esc(l)}</option>`).join("");
+wsel.addEventListener("change", render);
+function sweepVals(k) {
+  const kind = spec[k][2];
+  if (kind === "money") return OPTS[k];
+  if (kind === "date") { const [a,b] = spec[k][3], out = []; for (let i = 0; i <= 80; i++) out.push(Math.round(a + (b-a)*i/80)); return out; }
+  const [a,b,sp] = range(k), n = Math.min(80, Math.round((b-a)/sp)); return Array.from({length: n+1}, (_, i) => a + (b-a)*i/n);
+}
+const svg = document.getElementById("wsvg");
+function drawSweep() {
+  const k = wsel.value, kind = spec[k][2], vals = sweepVals(k), W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+  const pts = vals.map(v => score({...st, [k]: v}).p), ml = 44, mr = 16, mt = 12, mb = 30, iw = W-ml-mr, ih = H-mt-mb;
+  const xs = i => ml + iw * (kind === "money" ? i/(vals.length-1) : (vals[i]-vals[0])/(vals[vals.length-1]-vals[0]));
+  const ys = p => mt + ih*(1-p);
+  const lab = v => kind === "money" ? (v === 0 ? "0" : money(v)) : kind === "date" ? fmtDay(v, false) : NUM[k].is_int ? String(Math.round(v)) : v.toFixed(2);
+  const narrow = W < 520, nt = narrow ? 3 : 5;
+  const ticks = Array.from({length: nt}, (_, j) => Math.round(j*(vals.length-1)/(nt-1)));
+  let ci = 0; vals.forEach((v,i) => { if (Math.abs(v - st[k]) < Math.abs(vals[ci] - st[k])) ci = i; });
+  const flips = []; for (let i = 1; i < pts.length; i++) if ((pts[i-1] >= THR) !== (pts[i] >= THR)) flips.push(i);
+  let segs = ""; for (let i = 1; i < pts.length; i++) { const c = (pts[i-1]+pts[i])/2 >= THR ? "var(--bad)" : "var(--good)";
+    segs += `<line x1="${xs(i-1)}" y1="${ys(pts[i-1])}" x2="${xs(i)}" y2="${ys(pts[i])}" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`; }
+  svg.innerHTML = [0,.25,.5,.75,1].map(p => `<line x1="${ml}" x2="${W-mr}" y1="${ys(p)}" y2="${ys(p)}" stroke="var(--line)"/><text x="${ml-8}" y="${ys(p)+4}" text-anchor="end">${p*100}%</text>`).join("")
+    + `<line x1="${ml}" x2="${W-mr}" y1="${ys(THR)}" y2="${ys(THR)}" stroke="var(--ink)" stroke-dasharray="4 4"/><text x="${W-mr}" y="${ys(THR)-6}" text-anchor="end">threshold ${pct(THR)}</text>`
+    + segs + ticks.map(i => `<text x="${xs(i)}" y="${H-8}" text-anchor="${i === 0 ? "start" : i === vals.length-1 ? "end" : "middle"}">${esc(lab(vals[i]))}</text>`).join("")
+    + `<circle cx="${xs(ci)}" cy="${ys(score(st).p)}" r="7" fill="var(--cobalt)" stroke="var(--bg)" stroke-width="2"/>`;
+  document.getElementById("wnote").textContent = flips.length
+    ? `The verdict flips around ${flips.map(i => lab(vals[i])).join(" and ")}. The dot is this customer; everything else stays as set.`
+    : `The verdict stays "${pts[0] >= THR ? "likely to churn" : "likely to stay"}" across the whole range. The dot is this customer.`;
+}
+const ro = new ResizeObserver(drawSweep); ro.observe(svg);
+
+// ---- render
+const met = M.metrics;
+if (M.trained_on === "real") {
+  const bn = document.getElementById("banner"); bn.style.background = "var(--zone)"; bn.style.color = "var(--ink)"; bn.style.borderColor = "var(--line)";
+  bn.firstElementChild.innerHTML = `<b>Real model.</b> The tuned logistic regression from the notebook, trained on ${Number(S.n_rows).toLocaleString()} real customers and checked on ${Number(met["test rows"]).toLocaleString()} held-out ones. It runs in your browser: nothing you enter leaves this page.`;
+  document.getElementById("aboutModel").textContent = `Model settings: C = ${M.params ? M.params.C : "?"}, class weight ${M.params ? M.params.class_weight : "?"}. Test PR-AUC ${met["PR-AUC"].toFixed(3)}, F1 ${met.F1.toFixed(3)} at the tuned threshold.`;
+}
+const modelWord = M.trained_on === "real" ? "model" : "demo model";
+document.getElementById("snap").textContent = fmtDay(SNAP, true);
+document.getElementById("how").innerHTML = `<div class="lab">How the verdict is made</div><p style="margin-top:8px">Customers at or above <b>${pct(THR)}</b> are flagged. The cut-off was tuned for best F1 on cross-validated training predictions, so it sits below 50% because only ${pct(BASE)} of customers leave.</p>
+  <p>On held-out test customers the ${modelWord} flags <b>${pct(met.Recall)}</b> of real churners, and <b>${pct(met.Precision)}</b> of flagged customers really leave. ROC-AUC <b>${met["ROC-AUC"].toFixed(3)}</b>.</p>`;
+const tick = document.getElementById("tick"), tl = document.getElementById("tl");
+tick.style.left = tl.style.left = (THR*100) + "%"; tl.textContent = "threshold " + pct(THR);
+function render() {
+  if (st.last_active < st.created) { st.last_active = st.created; syncWidgets(); }
+  const {p, parts} = score(st, true), churn = p >= THR, col = churn ? "var(--bad)" : "var(--good)", vt = churn ? "Likely to churn" : "Likely to stay";
+  document.getElementById("prob").textContent = pct(p);
+  const fill = document.getElementById("fill"); fill.style.width = (p*100) + "%"; fill.style.background = col;
+  const ve = document.getElementById("verdict"); ve.textContent = vt; ve.style.background = col;
+  document.getElementById("rel").textContent = `${(p/BASE).toFixed(1)}× the average churn rate of ${pct(BASE)}.`;
+  document.getElementById("miniP").textContent = "Churn probability " + pct(p);
+  const mv = document.getElementById("miniV"); mv.textContent = vt; mv.style.color = col;
+  document.getElementById("ages").textContent = `Account age ${(SNAP - st.created).toLocaleString()} days · inactive for ${(SNAP - st.last_active).toLocaleString()} days`;
+  document.getElementById("rseg").textContent = "Risk segment: " + riskSeg(st.risk_score) + " (derived from the risk score, as in the data)";
+  const top = Object.entries(parts).sort((a,b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 10), mx = Math.max(...top.map(t => Math.abs(t[1])), 1e-9);
+  document.getElementById("why").innerHTML = top.map(([k, v]) => {
+    const w = Math.abs(v)/mx*100, bar = `<div class="bar" style="${v > 0 ? "left:0" : "right:0"};width:${w}%;background:${v > 0 ? "var(--up)" : "var(--down)"}"></div>`;
+    return `<div class="row"><span class="nm${SUSPECT.includes(k) ? " sus" : ""}" title="${esc(LABELS[k] || k)}">${esc(LABELS[k] || k)}</span><div class="half l">${v < 0 ? bar : ""}</div><div class="half">${v > 0 ? bar : ""}</div><span class="v">${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}</span></div>`;
+  }).join("");
+  drawSweep();
+}
+preset("typical");
+}
+</script>
+</body>
+</html>

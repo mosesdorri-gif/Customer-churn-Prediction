@@ -2,9 +2,19 @@
 
 Predicting which bank customers are about to leave, so a retention team can contact them first.
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/mosesdorri-gif/Customer-churn-Prediction/blob/main/churn_modelling.ipynb)
+[![Live demo](https://img.shields.io/badge/live%20demo-churn%20risk%20explorer-1240e0)](https://mosesdorri-gif.github.io/Customer-churn-Prediction/web-demo/)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-pipelines-f7931e)
+![CatBoost](https://img.shields.io/badge/CatBoost-tuned-ffcc00)
+
 The project compares six tuned classifiers on 80,000 bank customers using leak-free scikit-learn pipelines, stratified cross-validation, hyperparameter search, decision-threshold tuning and statistical tests. A rework of the feature encoding cut the model matrix from about 3,300 columns to about 60 and made the notebook roughly 5× faster, with no loss of accuracy.
 
 **Headline result:** all six models reach a test ROC-AUC of 0.848 to 0.855. Tuning the decision threshold raised churner recall from about 31% to about 67% for the best-calibrated models, which matters far more than which model is picked.
+
+**Try it:** the [churn risk explorer](https://mosesdorri-gif.github.io/Customer-churn-Prediction/web-demo/) runs the tuned logistic regression (test ROC-AUC 0.854) in your browser. Move the sliders for a customer's activity, balance, income and tenure, and see the churn probability, the verdict at the tuned threshold, and what drives it.
+
+[![Churn risk explorer web demo](docs/web_demo.png)](https://mosesdorri-gif.github.io/Customer-churn-Prediction/web-demo/)
 
 ---
 
@@ -15,6 +25,7 @@ The project compares six tuned classifiers on 80,000 bank customers using leak-f
 - [Results](#results)
 - [Key findings](#key-findings)
 - [Optimization](#optimization)
+- [Interactive app](#interactive-app)
 - [How to run](#how-to-run)
 - [Project structure](#project-structure)
 - [Next steps](#next-steps)
@@ -145,12 +156,41 @@ The original notebook took almost 9 minutes for four untuned models on one split
 
 So the notebook now does far more (tuning and CV for six models plus statistical tests) in less than half the original time.
 
+## Interactive app
+
+There are two ways to explore the model one customer at a time.
+
+**In the browser, nothing to install.** [`web-demo/index.html`](https://mosesdorri-gif.github.io/Customer-churn-Prediction/web-demo/) is a single HTML file that runs the tuned
+logistic regression (the best model on test ROC-AUC, and the best calibrated) directly in the page. It applies the
+notebook's feature engineering in JavaScript, shows each input's contribution to the log-odds, and sweeps any input
+to show where the verdict flips. The model is stored as plain coefficients in
+[`web-demo/churn_model_web.json`](web-demo/churn_model_web.json), written by the notebook's last cell, which also
+checks that the exported numbers reproduce scikit-learn's `predict_proba` exactly. To rebuild the page after
+re-running the notebook, replace `__MODEL__` in `web-demo/template.html` with the contents of that file.
+
+**Streamlit app, with the CatBoost model.** `app/` loads the final CatBoost model
+(`app/models/churn_model.joblib`, exported by the notebook) and explains each prediction with exact SHAP values.
+
+```bash
+pip install -r app/requirements.txt
+streamlit run app/streamlit_app.py
+```
+
+| Prediction and SHAP explanation | What-if: sweep one input |
+|---|---|
+| ![Streamlit app: prediction](app/screenshot_prediction.png) | ![Streamlit app: what if](app/screenshot_whatif.png) |
+
+See [app/README.md](app/README.md) for training a model without the notebook, a synthetic-data demo mode, and
+deploying to Streamlit Community Cloud or Hugging Face Spaces.
+
+Both model files store aggregates only (coefficients, category names, value ranges), never customer rows.
+
 ## How to run
 
 **Google Colab (recommended)**
 
 1. Upload `bank_churn_dataset.csv` to Google Drive at `MyDrive/Datasets/bank_churn_dataset.csv`.
-2. Open `ML_P_1_improved.ipynb` in Colab.
+2. Open `churn_modelling.ipynb` in Colab ([direct link](https://colab.research.google.com/github/mosesdorri-gif/Customer-churn-Prediction/blob/main/churn_modelling.ipynb)).
 3. Run all cells. The notebook mounts Drive and installs CatBoost automatically (Colab ships XGBoost already).
 
 **Configuration** (first code cell):
@@ -167,27 +207,36 @@ So the notebook now does far more (tuning and CV for six models plus statistical
 ```bash
 pip install numpy pandas scikit-learn xgboost catboost statsmodels scipy matplotlib seaborn joblib
 export CHURN_DATA=/path/to/bank_churn_dataset.csv
-jupyter notebook ML_P_1_improved.ipynb
+jupyter notebook churn_modelling.ipynb
 ```
 
 ## Project structure
 
 ```
 customer-churn-prediction/
-├── ML_P_1.ipynb                 # original notebook: 4 untuned models, single split
-├── ML_P_1_improved.ipynb        # tuned, cross-validated, optimized version (main notebook)
-├── optimization_notes.md        # how the speed-up was achieved, with measurements
+├── churn_modelling.ipynb             # main notebook: tuned, cross-validated, optimized, with model exports
+├── app/                              # Streamlit app (CatBoost + SHAP)
+│   ├── streamlit_app.py
+│   ├── churn_features.py             # feature engineering shared with the notebook
+│   ├── train_demo_model.py           # train a model file without the notebook
+│   ├── make_synthetic_churn_data.py  # synthetic data with the real schema, for demos and tests
+│   └── models/churn_model.joblib     # final CatBoost model, exported by the notebook
+├── web-demo/                         # browser version (logistic regression, no server)
+│   ├── index.html
+│   ├── template.html
+│   ├── churn_model_web.json
+│   └── export_web_model_cell.py      # the notebook's export cell, standalone
+├── docs/                             # README images
 └── README.md
 ```
 
-Main notebook sections: setup → data loading → EDA and univariate tests → feature engineering and leakage check → split and pipelines → model grids → grid search with CV → repeated-CV comparison and corrected t-test → threshold tuning → test-set evaluation, McNemar and bootstrap → AIC/BIC → feature importance → error analysis → computational complexity → timing summary and model export.
+Main notebook sections: setup → data loading → EDA and univariate tests → feature engineering and leakage check → split and pipelines → model grids → grid search with CV → repeated-CV comparison and corrected t-test → threshold tuning → test-set evaluation, McNemar and bootstrap → AIC/BIC → feature importance → error analysis → computational complexity → timing summary and model exports for the app and the web demo.
 
 ## Next steps
 
 - **Resolve the `risk_score` question** with the data owner, and report results with and without the suspect features.
 - **Cost-based threshold.** Replace max-F1 with a threshold that minimizes expected cost (cost of a retention offer vs. value of a saved customer).
 - **Calibration.** Apply isotonic or Platt calibration to the re-weighted boosters, or keep the well-calibrated models.
-- **Explainability.** SHAP values for per-customer reasons a retention agent can act on.
 - **Time-based validation.** Train on earlier customers and test on later ones, to check the model holds up over time.
 - **Ensembling.** A simple average of Logistic Regression and CatBoost may add a little, though the tie suggests the ceiling is in the features, not the model.
-- **Deployment.** Wrap the saved pipeline in a small API or batch-scoring job.
+- **Deployment.** The web demo and Streamlit app cover interactive use; a small API or batch-scoring job would cover production scoring.
