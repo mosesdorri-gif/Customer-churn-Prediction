@@ -15,6 +15,7 @@ The project compares six tuned classifiers on 80,000 bank customers using leak-f
 - [Results](#results)
 - [Key findings](#key-findings)
 - [Optimization](#optimization)
+- [Interactive app](#interactive-app)
 - [How to run](#how-to-run)
 - [Project structure](#project-structure)
 - [Next steps](#next-steps)
@@ -145,6 +146,21 @@ The original notebook took almost 9 minutes for four untuned models on one split
 
 So the notebook now does far more (tuning and CV for six models plus statistical tests) in less than half the original time.
 
+## Interactive app
+
+`app/` holds a Streamlit app where you can set a customer's activity, balance, income, tenure and profile with
+sliders and see the churn probability, the churn/stay verdict at the tuned threshold, the features driving that
+customer's risk (SHAP values), and how the probability changes as one input moves.
+
+```bash
+pip install -r app/requirements.txt
+streamlit run app/streamlit_app.py
+```
+
+The notebook's last cell exports the model file the app loads. See [app/README.md](app/README.md) for training a
+model without the notebook, a synthetic-data demo mode, and deploying to Streamlit Community Cloud or Hugging Face
+Spaces.
+
 ## How to run
 
 **Google Colab (recommended)**
@@ -177,10 +193,11 @@ customer-churn-prediction/
 ├── ML_P_1.ipynb                 # original notebook: 4 untuned models, single split
 ├── ML_P_1_improved.ipynb        # tuned, cross-validated, optimized version (main notebook)
 ├── optimization_notes.md        # how the speed-up was achieved, with measurements
+├── app/                         # Streamlit app: interactive predictions and explanations
 └── README.md
 ```
 
-Main notebook sections: setup → data loading → EDA and univariate tests → feature engineering and leakage check → split and pipelines → model grids → grid search with CV → repeated-CV comparison and corrected t-test → threshold tuning → test-set evaluation, McNemar and bootstrap → AIC/BIC → feature importance → error analysis → computational complexity → timing summary and model export.
+Main notebook sections: setup → data loading → EDA and univariate tests → feature engineering and leakage check → split and pipelines → model grids → grid search with CV → repeated-CV comparison and corrected t-test → threshold tuning → test-set evaluation, McNemar and bootstrap → AIC/BIC → feature importance → error analysis → computational complexity → timing summary and model export for the app.
 
 ## Next steps
 
@@ -190,4 +207,4 @@ Main notebook sections: setup → data loading → EDA and univariate tests → 
 - **Explainability.** SHAP values for per-customer reasons a retention agent can act on.
 - **Time-based validation.** Train on earlier customers and test on later ones, to check the model holds up over time.
 - **Ensembling.** A simple average of Logistic Regression and CatBoost may add a little, though the tie suggests the ceiling is in the features, not the model.
-- **Deployment.** Wrap the saved pipeline in a small API or batch-scoring job.
+- **Deployment.** The Streamlit app covers interactive use; a small API or batch-scoring job would cover production scoring.
